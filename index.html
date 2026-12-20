@@ -13,6 +13,8 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.plus{width:46px;height:46px;min-height:46px;padding:0;font-size:30px;line-height:1;border-radius:50%;background:var(--gold);color:#1c1915;border-color:var(--gold);font-weight:700}
 header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 14px}
 h1{margin:0;font-size:20px;color:var(--gold)}
 .gps{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-top:6px;font-variant-numeric:tabular-nums}
@@ -58,7 +60,7 @@ button.danger.armed{background:var(--bad);color:#fff}
 </head>
 <body>
 <header>
-  <h1>Auggie Pins</h1>
+  <div class="top"><h1>Auggie Pins</h1><button id="plus" class="plus" aria-label="Add a place">+</button></div>
   <div class="gps"><span class="dot" id="dot"></span><b id="pos">Waiting for location…</b><span class="acc" id="acc"></span></div>
   <div class="tabs">
     <button id="tPlaces" class="on">Places</button>
@@ -71,7 +73,7 @@ button.danger.armed{background:var(--bad);color:#fff}
     <input id="q" type="search" placeholder="Search places" autocomplete="off">
     <div class="row" style="margin-top:8px">
       <select id="sort"><option value="near">Nearest first</option><option value="name">A to Z</option><option value="todo">Not captured first</option></select>
-      <button id="addNew">New place</button>
+      <button id="addNew">Add a place</button>
     </div>
     <div id="list"></div>
   </section>
@@ -127,6 +129,30 @@ button.danger.armed{background:var(--bad);color:#fff}
     <div id="savedList"></div>
   </section>
 
+  <section id="vAdd" class="hide">
+    <button id="aBack">Cancel</button>
+    <div class="card">
+      <b style="font-size:20px">Add a place</b>
+      <label for="aName">Name</label>
+      <input id="aName" autocomplete="off" placeholder="Business or place name">
+      <label for="aCat">Category</label>
+      <select id="aCat"><option>Eat</option><option>Drink &amp; nightlife</option><option>Stay</option><option>Do &amp; see</option><option>Tours</option><option>Shop</option><option>Other</option></select>
+      <label for="aAddr">Address (optional)</label>
+      <input id="aAddr" autocomplete="off" placeholder="Street address">
+    </div>
+    <div class="card">
+      <div class="muted" id="aLbl">Your GPS position now</div>
+      <div class="big" id="aPos">—</div>
+      <div class="muted" id="aAcc"></div>
+    </div>
+    <button class="main" id="aCap" style="width:100%">Capture GPS here</button>
+    <div class="bar"><i id="aProg"></i></div>
+    <div class="muted" id="aMsg" style="margin-top:6px">Stand at the front door and hold still. Capturing averages about 10 seconds of readings.</div>
+    <label for="aNote">Note</label>
+    <textarea id="aNote" rows="2" placeholder="Entrance, hours sign, anything useful"></textarea>
+    <button class="main" id="aSave" style="width:100%;margin-top:10px" disabled>Add to list</button>
+  </section>
+
   <section id="vSetup" class="hide">
     <div class="card">
       <b>Load the places to check</b>
@@ -169,7 +195,7 @@ $('file').addEventListener('change',async e=>{
   if(src&&src.name!==f.name){dels=[];store(K.del,dels)}
   places=rows.map((r,i)=>({id:r[idI],name:g(r,'name'),cat:g(r,'category'),addr:g(r,'address'),g:[num(g(r,'google_lat')),num(g(r,'google_lng'))],s:[num(g(r,'stadia_lat')),num(g(r,'stadia_lng'))]})).filter(p=>p.name);
   // Captures already written into this file (a list saved earlier by this app) come back in.
-  let back=0;if(h.includes('captured_lat'))rows.forEach(r=>{const id=r[idI],la=num(g(r,'captured_lat')),ln=num(g(r,'captured_lng'));if(la!=null&&ln!=null&&!capOf(id)){caps.push({id,name:g(r,'name'),cat:g(r,'category'),lat:la,lng:ln,acc:num(g(r,'accuracy_m'))??0,readings:num(g(r,'readings'))??1,correct:g(r,'correct_pin'),note:g(r,'note'),time:g(r,'captured_at')||new Date().toISOString(),google_lat:num(g(r,'google_lat')),google_lng:num(g(r,'google_lng')),stadia_lat:num(g(r,'stadia_lat')),stadia_lng:num(g(r,'stadia_lng'))});back++}});
+  let back=0;if(h.includes('auggie_lat')||h.includes('captured_lat'))rows.forEach(r=>{const id=r[idI],la=num(g(r,'auggie_lat')||g(r,'captured_lat')),ln=num(g(r,'auggie_lng')||g(r,'captured_lng'));if(la!=null&&ln!=null&&!capOf(id)){caps.push({id,name:g(r,'name'),cat:g(r,'category'),lat:la,lng:ln,acc:num(g(r,'accuracy_m'))??0,readings:num(g(r,'readings'))??1,correct:g(r,'correct_pin'),note:g(r,'note'),time:g(r,'captured_at')||new Date().toISOString(),google_lat:num(g(r,'google_lat')),google_lng:num(g(r,'google_lng')),stadia_lat:num(g(r,'stadia_lat')),stadia_lng:num(g(r,'stadia_lng'))});back++}});
   src={name:f.name,header:hdr,rows};store(K.src,src);if(back)store(K.caps,caps);
   store(K.places,places);$('loaded').textContent=places.length+' places loaded from '+f.name+(back?', with '+back+' earlier capture'+(back==1?'':'s')+'.':'.');toast(places.length+' places loaded');show('Places');render();
 });
@@ -178,6 +204,7 @@ function onPos(p){me={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.
   $('pos').textContent=me.lat.toFixed(6)+', '+me.lng.toFixed(6);$('acc').textContent='± '+Math.round(me.acc)+' m';
   $('dot').className='dot '+(me.acc<=10?'ok':me.acc<=30?'mid':'');
   if(sampling)sampling.push(me);
+  if(!$('vAdd').classList.contains('hide')&&!aDraft)aLive();
   if(!$('vPlace').classList.contains('hide'))live();
   if($('sort').value=='near'&&!$('vPlaces').classList.contains('hide'))throttleRender();
 }
@@ -199,7 +226,7 @@ function render(){
 }
 $('list').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(b)open(places.find(p=>p.id==b.dataset.id))});
 $('q').addEventListener('input',render);$('sort').addEventListener('change',render);
-$('addNew').addEventListener('click',()=>{const n=($('q').value||'').trim();open({id:'new-'+Date.now(),name:n||'New place',cat:'Added in the field',addr:'',g:[null,null],s:[null,null],isNew:true})});
+$('addNew').addEventListener('click',()=>openAdd());
 
 function open(p){cur=p;draft=null;choice='';$('note').value='';$('result').style.display='none';$('prog').style.width='0';
   $('pName').textContent=p.name;$('pMeta').textContent=[p.cat,p.addr].filter(Boolean).join(' · ');
@@ -268,17 +295,46 @@ function live(){if(!cur)return;trackRoute();drawMap();
 $('back').addEventListener('click',()=>{endRoute();cur=null;show('Places');render()});
 
 let sampling=null;
+// Weighted average of ~10 s of readings, dropping the noisy ones.
+function avg(S){if(!S.length&&me)S=[me];
+  const best=Math.min(...S.map(s=>s.acc));const use=S.filter(s=>s.acc<=Math.max(15,best*1.5));
+  let w=0,la=0,ln=0;for(const s of use){const k=1/Math.max(1,s.acc)**2;w+=k;la+=s.lat*k;ln+=s.lng*k}
+  return {lat:la/w,lng:ln/w,acc:best,n:use.length}}
+
+// Add a place: name, category, optional address, and a GPS capture.
+let aDraft=null;
+function openAdd(){aDraft=null;cur=null;endRoute();
+  $('aName').value=($('q').value||'').trim();$('aAddr').value='';$('aNote').value='';$('aCat').selectedIndex=0;
+  $('aSave').disabled=true;$('aProg').style.width='0';$('aLbl').textContent='Your GPS position now';
+  $('aMsg').textContent='Stand at the front door and hold still. Capturing averages about 10 seconds of readings.';
+  show('Add');aLive();scrollTo(0,0);setTimeout(()=>$('aName').focus(),50)}
+function aLive(){$('aPos').textContent=me?me.lat.toFixed(6)+', '+me.lng.toFixed(6):'Waiting for location…';$('aAcc').textContent=me?'± '+Math.round(me.acc)+' m':''}
+$('plus').addEventListener('click',openAdd);
+$('aBack').addEventListener('click',()=>{show('Places');render()});
+$('aCap').addEventListener('click',()=>{
+  if(!me){toast('No location yet');return}
+  aDraft=null;sampling=[];$('aCap').disabled=true;$('aMsg').textContent='Hold still…';const t0=Date.now();
+  const tick=setInterval(()=>{const p=Math.min(1,(Date.now()-t0)/10000);$('aProg').style.width=(p*100)+'%';
+    if(p>=1){clearInterval(tick);const S=sampling||[];sampling=null;$('aCap').disabled=false;aDraft=avg(S);
+      $('aLbl').textContent='Captured';$('aPos').textContent=aDraft.lat.toFixed(6)+', '+aDraft.lng.toFixed(6);
+      $('aAcc').textContent='± '+Math.round(aDraft.acc)+' m from '+aDraft.n+' reading'+(aDraft.n==1?'':'s')+(aDraft.acc>20?'. That is weak: step away from tall walls and try again.':'.');
+      $('aMsg').textContent='Check the name, then tap Add to list. Capture again to retake.';$('aSave').disabled=false}},200);
+});
+$('aSave').addEventListener('click',()=>{
+  const name=$('aName').value.trim();if(!name){toast('Enter a name first');$('aName').focus();return}
+  if(!aDraft){toast('Capture GPS first');return}
+  const id='new-'+Date.now(),cat=$('aCat').value,addr=$('aAddr').value.trim();
+  places.push({id,name,cat,addr,g:[null,null],s:[null,null],isNew:true});store(K.places,places);
+  caps.push({id,name,cat,lat:aDraft.lat,lng:aDraft.lng,acc:aDraft.acc,readings:aDraft.n,correct:'',note:$('aNote').value.trim(),time:new Date().toISOString(),google_lat:null,google_lng:null,stadia_lat:null,stadia_lng:null});
+  store(K.caps,caps);aDraft=null;toast('Added '+name);show('Places');render()});
 $('capture').addEventListener('click',()=>{
   if(!me){toast('No location yet');return}
   sampling=[];$('capture').disabled=true;$('capMsg').textContent='Hold still…';const t0=Date.now();
   const tick=setInterval(()=>{const p=Math.min(1,(Date.now()-t0)/10000);$('prog').style.width=(p*100)+'%';if(p>=1){clearInterval(tick);finish()}},200);
 });
 function finish(){
-  let S=sampling||[];sampling=null;$('capture').disabled=false;
-  if(!S.length&&me)S=[me];
-  const best=Math.min(...S.map(s=>s.acc));const use=S.filter(s=>s.acc<=Math.max(15,best*1.5));
-  let w=0,la=0,ln=0;for(const s of use){const k=1/Math.max(1,s.acc)**2;w+=k;la+=s.lat*k;ln+=s.lng*k}
-  draft={lat:la/w,lng:ln/w,acc:best,n:use.length};
+  const S=sampling||[];sampling=null;$('capture').disabled=false;
+  draft=avg(S);
   $('rPos').textContent=draft.lat.toFixed(6)+', '+draft.lng.toFixed(6);
   $('rAcc').textContent='± '+Math.round(draft.acc)+' m from '+draft.n+' reading'+(draft.n==1?'':'s')+(draft.acc>20?'. That is weak: step away from tall walls and try again.':'.');
   if(cur.g[0]!=null||cur.s[0]!=null){const dg=cur.g[0]!=null?dist(draft.lat,draft.lng,cur.g[0],cur.g[1]):Infinity,ds=cur.s[0]!=null?dist(draft.lat,draft.lng,cur.s[0],cur.s[1]):Infinity;
@@ -295,14 +351,15 @@ $('save').addEventListener('click',()=>{
 const H=['id','name','category','captured_lat','captured_lng','accuracy_m','readings','correct_pin','note','captured_at','google_lat','google_lng','stadia_lat','stadia_lng'];
 const csv=()=>[H.join(',')].concat(caps.map(c=>[c.id,c.name,c.cat,c.lat.toFixed(7),c.lng.toFixed(7),Math.round(c.acc),c.readings,c.correct,c.note,c.time,c.google_lat,c.google_lng,c.stadia_lat,c.stadia_lng].map(csvCell).join(','))).join('\n');
 // The opened list, same name and rows, with each place's latest capture written into its row.
-const ADD=['captured_lat','captured_lng','accuracy_m','readings','correct_pin','note','captured_at'];
+const ADD=['auggie_lat','auggie_lng','accuracy_m','readings','correct_pin','note','captured_at'];
+const OLD={auggie_lat:'captured_lat',auggie_lng:'captured_lng'};
 function listCSV(){
-  const hdr=src.header.filter(x=>!ADD.includes(x)),keep=hdr.map(x=>src.header.indexOf(x)),old=ADD.map(x=>src.header.indexOf(x)),idI=src.header.indexOf('id');
+  const hdr=src.header.filter(x=>!ADD.includes(x)&&!Object.values(OLD).includes(x)),keep=hdr.map(x=>src.header.indexOf(x)),old=ADD.map(x=>{const i=src.header.indexOf(x);return i<0&&OLD[x]?src.header.indexOf(OLD[x]):i}),idI=src.header.indexOf('id');
   const out=[hdr.concat(ADD).join(',')],ids=new Set();
   for(const r of src.rows){const id=r[idI];ids.add(id);if(isDel(id))continue;const c=capOf(id);
     const add=c?[c.lat.toFixed(7),c.lng.toFixed(7),Math.round(c.acc),c.readings,c.correct,c.note,c.time]:old.map(i=>i<0?'':r[i]??'');
     out.push(keep.map(i=>r[i]??'').concat(add).map(csvCell).join(','))}
-  for(const c of caps)if(!ids.has(c.id)&&!isDel(c.id)&&c===capOf(c.id)){const v={id:c.id,name:c.name,category:c.cat};
+  for(const c of caps)if(!ids.has(c.id)&&!isDel(c.id)&&c===capOf(c.id)){const v={id:c.id,name:c.name,category:c.cat,address:(places.find(p=>p.id==c.id)||{}).addr||''};
     out.push(hdr.map(x=>v[x]??'').concat([c.lat.toFixed(7),c.lng.toFixed(7),Math.round(c.acc),c.readings,c.correct,c.note,c.time]).map(csvCell).join(','))}
   return out.join('\n')}
 const fname=()=>src?.name||'auggie-pins-'+new Date().toLocaleDateString('en-CA')+'.csv';
@@ -316,7 +373,7 @@ $('share').addEventListener('click',async()=>{
 $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(exportCSV());toast('Copied')}catch(e){toast('Copy failed')}});
 $('clear').addEventListener('click',()=>{if($('clear').dataset.arm){caps=[];store(K.caps,caps);render();toast('Cleared');delete $('clear').dataset.arm;$('clear').textContent='Clear all captures'}else{$('clear').dataset.arm=1;$('clear').textContent='Tap again to clear '+caps.length+' captures'}});
 
-function show(v){for(const n of['Places','Place','Saved','Setup'])$('v'+n).classList.toggle('hide',n!=v);
+function show(v){for(const n of['Places','Place','Saved','Setup','Add'])$('v'+n).classList.toggle('hide',n!=v);
   $('tPlaces').classList.toggle('on',v=='Places'||v=='Place');$('tSaved').classList.toggle('on',v=='Saved');$('tSetup').classList.toggle('on',v=='Setup')}
 $('tPlaces').addEventListener('click',()=>{show('Places');render()});$('tSaved').addEventListener('click',()=>{show('Saved');render()});$('tSetup').addEventListener('click',()=>show('Setup'));
 if(places.length)$('loaded').textContent=places.length+' places loaded.';
