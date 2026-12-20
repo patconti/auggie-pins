@@ -7,6 +7,7 @@
 <meta name="apple-mobile-web-app-title" content="Auggie Pins">
 <meta name="theme-color" content="#1c1915">
 <title>Auggie Pins</title>
+<meta name="description" content="Field app for checking place locations: load a list, walk to each place with Stadia walking directions, capture the spot with GPS, and save the list back with coordinates filled in.">
 <style>
 :root{--bg:#1c1915;--card:#26221d;--line:#3a342c;--ink:#f3ede3;--dim:#b3a998;--gold:#d4a84b;--ok:#6fbf73;--warn:#e0a03a;--bad:#e06a5a}
 *{box-sizing:border-box;min-width:0}
@@ -44,6 +45,12 @@ label{display:block;font-size:14px;color:var(--dim);margin:8px 0 4px}
 .btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
 .btn.hide{display:none}
 .leaflet-container{font:inherit}
+button.danger{border-color:var(--bad);color:var(--bad)}
+button.danger.armed{background:var(--bad);color:#fff}
+#dirList{margin:10px 0 0;padding-left:24px}
+#dirList li{padding:8px 0;border-bottom:1px solid var(--line)}
+#dirList li.now{color:var(--gold);font-weight:700;font-size:18px}
+#dirList li.done{color:var(--dim)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
@@ -80,7 +87,12 @@ label{display:block;font-size:14px;color:var(--dim);margin:8px 0 4px}
       <button id="centerMe">Center on me</button>
       <a class="btn" id="gLink" target="_blank" rel="noopener">Google's pin in Google Maps</a>
     </div>
+    <button class="main" id="walk" style="width:100%;margin-top:8px">Walking directions</button>
     <div class="muted" id="mapNote" style="margin-top:6px">Blue dot: you, with your GPS accuracy ring. Gold: Stadia's pin. Green: your capture.</div>
+    <div class="card" id="dirs" style="display:none">
+      <div class="row" style="align-items:center"><b id="dirSum" style="flex:2 1 160px"></b><button id="dirVoice">Voice off</button><button id="dirStop">End</button></div>
+      <ol id="dirList"></ol>
+    </div>
     <div class="card">
       <div class="muted">Your position now</div>
       <div class="big" id="pLive">—</div>
@@ -102,14 +114,16 @@ label{display:block;font-size:14px;color:var(--dim);margin:8px 0 4px}
       <textarea id="note" rows="2" placeholder="Entrance on the side street, moved, closed…"></textarea>
       <button class="main" id="save" style="width:100%;margin-top:10px">Save</button>
     </div>
+    <button class="danger" id="del" style="width:100%;margin-top:24px">Delete place: closed or gone</button>
+    <div class="muted" style="margin-top:6px">Removes it from this list and from the file when you save the list. You can restore it from the Saved tab.</div>
   </section>
 
   <section id="vSaved" class="hide">
     <div class="row">
-      <button class="main" id="share">Share CSV</button>
+      <button class="main" id="share">Save list with captures</button>
       <button id="copy">Copy CSV</button>
     </div>
-    <p class="muted">Share sends the file to Mail, Messages, Files or OneDrive. Captures stay on this phone until you clear them.</p>
+    <p class="muted" id="saveHelp">Saves the list you opened, under the same name, with your captured coordinates filled into each place's row. Pick Drive, OneDrive or Files and save it over the original. Captures also stay on this phone until you clear them.</p>
     <div id="savedList"></div>
   </section>
 
@@ -131,10 +145,11 @@ label{display:block;font-size:14px;color:var(--dim);margin:8px 0 4px}
 <script>
 {
 const $=i=>document.getElementById(i);
-const K={places:'ap_places',caps:'ap_caps'};
+const K={places:'ap_places',caps:'ap_caps',src:'ap_src',del:'ap_deleted'};
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
 const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){toast('Could not save on this phone')}};
-let places=load(K.places,[]),caps=load(K.caps,[]),me=null,cur=null,draft=null,choice='';
+let places=load(K.places,[]),caps=load(K.caps,[]),src=load(K.src,null),dels=load(K.del,[]),me=null,cur=null,draft=null,choice='';
+const isDel=id=>dels.includes(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const num=v=>{const n=parseFloat(v);return Number.isFinite(n)?n:null};
 function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),1800)}
@@ -149,8 +164,14 @@ $('file').addEventListener('change',async e=>{
   const rows=parseCSV((await f.text()).replace(/^\uFEFF/,''));const h=rows.shift().map(x=>x.trim().toLowerCase());
   const g=(r,k)=>r[h.indexOf(k)]??'';
   if(h.indexOf('name')<0){toast('No "name" column found');return}
-  places=rows.map((r,i)=>({id:g(r,'id')||'row'+i,name:g(r,'name'),cat:g(r,'category'),addr:g(r,'address'),g:[num(g(r,'google_lat')),num(g(r,'google_lng'))],s:[num(g(r,'stadia_lat')),num(g(r,'stadia_lng'))]})).filter(p=>p.name);
-  store(K.places,places);$('loaded').textContent=places.length+' places loaded.';toast(places.length+' places loaded');show('Places');render();
+  const hdr=[...h];let idI=hdr.indexOf('id');if(idI<0){hdr.push('id');idI=hdr.length-1}
+  rows.forEach((r,i)=>{if(!r[idI])r[idI]='row'+i});
+  if(src&&src.name!==f.name){dels=[];store(K.del,dels)}
+  places=rows.map((r,i)=>({id:r[idI],name:g(r,'name'),cat:g(r,'category'),addr:g(r,'address'),g:[num(g(r,'google_lat')),num(g(r,'google_lng'))],s:[num(g(r,'stadia_lat')),num(g(r,'stadia_lng'))]})).filter(p=>p.name);
+  // Captures already written into this file (a list saved earlier by this app) come back in.
+  let back=0;if(h.includes('captured_lat'))rows.forEach(r=>{const id=r[idI],la=num(g(r,'captured_lat')),ln=num(g(r,'captured_lng'));if(la!=null&&ln!=null&&!capOf(id)){caps.push({id,name:g(r,'name'),cat:g(r,'category'),lat:la,lng:ln,acc:num(g(r,'accuracy_m'))??0,readings:num(g(r,'readings'))??1,correct:g(r,'correct_pin'),note:g(r,'note'),time:g(r,'captured_at')||new Date().toISOString(),google_lat:num(g(r,'google_lat')),google_lng:num(g(r,'google_lng')),stadia_lat:num(g(r,'stadia_lat')),stadia_lng:num(g(r,'stadia_lng'))});back++}});
+  src={name:f.name,header:hdr,rows};store(K.src,src);if(back)store(K.caps,caps);
+  store(K.places,places);$('loaded').textContent=places.length+' places loaded from '+f.name+(back?', with '+back+' earlier capture'+(back==1?'':'s')+'.':'.');toast(places.length+' places loaded');show('Places');render();
 });
 
 function onPos(p){me={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy,t:Date.now()};
@@ -168,11 +189,13 @@ const capOf=id=>caps.filter(c=>c.id==id).at(-1);
 function render(){
   $('nSaved').textContent=caps.length;
   const q=$('q').value.trim().toLowerCase(),s=$('sort').value;
-  let L=places.filter(p=>!q||(p.name+' '+p.cat+' '+p.addr).toLowerCase().includes(q));
+  let L=places.filter(p=>!isDel(p.id)).filter(p=>!q||(p.name+' '+p.cat+' '+p.addr).toLowerCase().includes(q));
   const d=p=>{const pt=p.s[0]!=null?p.s:p.g;return me&&pt[0]!=null?dist(me.lat,me.lng,pt[0],pt[1]):Infinity};
   if(s=='near')L.sort((a,b)=>d(a)-d(b));else if(s=='name')L.sort((a,b)=>a.name.localeCompare(b.name));else L.sort((a,b)=>!!capOf(a.id)-!!capOf(b.id)||a.name.localeCompare(b.name));
   $('list').innerHTML=places.length?L.slice(0,300).map(p=>`<button class="card place" data-id="${esc(p.id)}"><span><b>${esc(p.name)}</b><br><small>${esc(p.cat)}${p.addr?' · '+esc(p.addr):''}</small>${capOf(p.id)?'<br><span class="done">Captured</span>':''}</span><small>${d(p)<Infinity?fmt(d(p)):''}</small></button>`).join(''):'<p class="muted">No places loaded yet. Open Setup and pick the CSV, or tap New place.</p>';
   $('savedList').innerHTML=caps.slice().reverse().map(c=>`<div class="card"><b>${esc(c.name)}</b><div class="muted">${c.lat.toFixed(6)}, ${c.lng.toFixed(6)} · ± ${Math.round(c.acc)} m · ${esc(c.correct||'no choice')}</div>${c.note?`<div class="muted">${esc(c.note)}</div>`:''}<div class="muted">${new Date(c.time).toLocaleString()}</div></div>`).join('')||'<p class="muted">Nothing saved yet.</p>';
+  const D=dels.map(id=>places.find(p=>p.id==id)||{id,name:id});
+  $('savedList').innerHTML+=D.length?`<h3 style="margin:18px 0 4px;font-size:16px">Deleted (${D.length})</h3>`+D.map(p=>`<div class="card place"><span><b>${esc(p.name)}</b><br><small>${esc(p.cat||'')}</small></span><button data-restore="${esc(p.id)}">Restore</button></div>`).join(''):'';
 }
 $('list').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(b)open(places.find(p=>p.id==b.dataset.id))});
 $('q').addEventListener('input',render);$('sort').addEventListener('change',render);
@@ -184,6 +207,8 @@ function open(p){cur=p;draft=null;choice='';$('note').value='';$('result').style
   const c=capOf(p.id);if(c)$('capMsg').textContent='Already captured '+new Date(c.time).toLocaleDateString()+'. Capturing again adds a new reading.';else $('capMsg').textContent='Stand at the front door and hold still. Capturing averages about 10 seconds of readings.';
   document.querySelectorAll('.choice button').forEach(b=>b.classList.remove('on'));
   const gl=$('gLink');if(p.g[0]!=null){gl.href='https://www.google.com/maps/search/?api=1&query='+p.g[0]+','+p.g[1];gl.classList.remove('hide')}else gl.classList.add('hide');
+  const db=$('del');db.classList.remove('armed');db.textContent='Delete place: closed or gone';
+  route=null;stepI=0;showDirs();$('walk').textContent=p.s[0]!=null?'Walking directions':'Walking directions in Google Maps';
   show('Place');ensureMap();if(map){map.invalidateSize();fitted=false}live();scrollTo(0,0)}
 
 let map=null,grp=null,fitted=false,tileErr=0;
@@ -195,7 +220,40 @@ function ensureMap(){if(map||!window.L)return;
   grp=L.layerGroup().addTo(map);
   map.on('dragstart zoomstart',e=>{if(e.originalEvent||e.type=='dragstart')fitted=true});
 }
+let route=null,stepI=0,voice=false,lastRoute=0,routing=false;
+function dec6(s){let i=0,la=0,lo=0;const o=[];while(i<s.length){for(const k of[0,1]){let b,sh=0,r=0;do{b=s.charCodeAt(i++)-63;r|=(b&31)<<sh;sh+=5}while(b>=32);const d=r&1?~(r>>1):r>>1;if(k)lo+=d;else la+=d}o.push([la/1e6,lo/1e6])}return o}
+const fmtD=m=>m<160?Math.round(m*3.281)+' ft':(m/1609.34).toFixed(m<1609?2:1)+' mi';
+function say(t){if(voice&&'speechSynthesis' in window){speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(t))}}
+async function getRoute(){
+  if(!cur||cur.s[0]==null)return;if(!me){toast('No location yet');return}if(routing)return;
+  routing=true;lastRoute=Date.now();$('walk').disabled=true;
+  try{
+    const r=await fetch('https://api.stadiamaps.com/route/v1',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({locations:[{lat:me.lat,lon:me.lng,type:'break'},{lat:cur.s[0],lon:cur.s[1],type:'break'}],costing:'pedestrian',format:'osrm',units:'miles'})});
+    if(!r.ok)throw new Error(r.status);const d=await r.json();const ro=d.routes&&d.routes[0];if(!ro)throw new Error('none');
+    route={pts:dec6(ro.geometry),dist:ro.distance,dur:ro.duration,steps:ro.legs[0].steps.map(s=>({t:s.maneuver.type=='arrive'?'Arrive at '+cur.name:(s.maneuver.instruction||'Continue'),d:s.distance,ll:[s.maneuver.location[1],s.maneuver.location[0]]}))};
+    stepI=0;showDirs();fitted=false;drawMap();say(route.steps[0].t);
+  }catch(e){toast('Could not get walking directions')}finally{routing=false;$('walk').disabled=false}
+}
+function showDirs(){if(!route){$('dirs').style.display='none';return}
+  $('dirs').style.display='block';$('dirSum').textContent=fmtD(route.dist)+' · about '+Math.max(1,Math.round(route.dur/60))+' min walk';
+  $('dirList').innerHTML=route.steps.map((s,i)=>`<li class="${i<stepI?'done':i==stepI?'now':''}">${esc(s.t)}${s.d>0&&i<route.steps.length-1?` <span class="muted">· ${fmtD(s.d)}</span>`:''}</li>`).join('');
+  const n=$('dirList').querySelector('.now');if(n&&$('dirs').getBoundingClientRect().top<innerHeight)n.scrollIntoView({block:'nearest'})}
+function trackRoute(){if(!route||!me)return;const last=route.steps.length-1;
+  const end=route.pts[route.pts.length-1];
+  if(stepI<last&&dist(me.lat,me.lng,end[0],end[1])<15){stepI=last;showDirs();say(route.steps[last].t);return}
+  const nx=route.steps[stepI+1];if(nx&&dist(me.lat,me.lng,nx.ll[0],nx.ll[1])<20){stepI++;showDirs();say(route.steps[stepI].t);return}
+  let near=Infinity;for(const p of route.pts){const v=dist(me.lat,me.lng,p[0],p[1]);if(v<near)near=v}
+  if(near>40&&Date.now()-lastRoute>20000&&stepI<last){toast('Off route: updating directions');getRoute()}}
+function endRoute(){route=null;stepI=0;window.speechSynthesis?.cancel();showDirs();if(map)drawMap()}
+$('walk').addEventListener('click',()=>{if(cur.s[0]!=null)getRoute();else if(cur.g[0]!=null)window.open('https://www.google.com/maps/dir/?api=1&travelmode=walking&destination='+cur.g[0]+','+cur.g[1],'_blank');else toast('No pin to walk to')});
+$('dirStop').addEventListener('click',endRoute);
+$('del').addEventListener('click',()=>{const b=$('del');
+  if(!b.classList.contains('armed')){b.classList.add('armed');b.textContent='Tap again to delete '+cur.name;return}
+  dels.push(cur.id);store(K.del,dels);endRoute();toast('Deleted '+cur.name);cur=null;show('Places');render()});
+$('savedList').addEventListener('click',e=>{const b=e.target.closest('[data-restore]');if(!b)return;dels=dels.filter(x=>x!=b.dataset.restore);store(K.del,dels);toast('Restored');render()});
+$('dirVoice').addEventListener('click',()=>{voice=!voice;$('dirVoice').textContent=voice?'Voice on':'Voice off';$('dirVoice').classList.toggle('on',voice);if(voice&&route)say(route.steps[stepI].t)});
 function drawMap(){if(!map||!cur)return;grp.clearLayers();const pts=[];
+  if(route){const pl=L.polyline(route.pts,{color:'#4ea1ff',weight:5,opacity:.85,interactive:false}).addTo(grp);if(!fitted){fitted=true;map.fitBounds(pl.getBounds(),{padding:[30,30],maxZoom:19})}}
   const dot=(ll,fill,tip,r=9)=>{L.circleMarker(ll,{radius:r,color:'#1c1915',weight:2,fillColor:fill,fillOpacity:1}).bindTooltip(tip).addTo(grp);pts.push(ll)};
   if(cur.s[0]!=null)dot(cur.s,'#d4a84b','Stadia pin');
   const c=draft||capOf(cur.id);if(c)dot([c.lat,c.lng],'#6fbf73',draft?'This capture':'Your earlier capture');
@@ -203,11 +261,11 @@ function drawMap(){if(!map||!cur)return;grp.clearLayers();const pts=[];
   if(!fitted&&pts.length){fitted=true;if(pts.length>1)map.fitBounds(pts,{padding:[40,40],maxZoom:19});else map.setView(pts[0],18)}
 }
 $('centerMe').addEventListener('click',()=>{if(me&&map){map.setView([me.lat,me.lng],Math.max(map.getZoom(),18));fitted=true}else toast('No location yet')});
-function live(){if(!cur)return;drawMap();
+function live(){if(!cur)return;trackRoute();drawMap();
   $('pLive').textContent=me?me.lat.toFixed(6)+', '+me.lng.toFixed(6):'—';$('pAcc').textContent=me?'± '+Math.round(me.acc)+' m':'';
   const r=[['Google pin',cur.g],['Stadia pin',cur.s]].filter(x=>x[1][0]!=null);
   $('pCmp').innerHTML=r.length?r.map(([l,pt])=>`<span class="muted">${l}</span><span>${me?fmt(dist(me.lat,me.lng,pt[0],pt[1]))+' from you':pt[0].toFixed(5)+', '+pt[1].toFixed(5)}</span>`).join('')+(r.length==2?`<span class="muted">Apart</span><span>${fmt(dist(cur.g[0],cur.g[1],cur.s[0],cur.s[1]))}</span>`:''):''}
-$('back').addEventListener('click',()=>{cur=null;show('Places');render()});
+$('back').addEventListener('click',()=>{endRoute();cur=null;show('Places');render()});
 
 let sampling=null;
 $('capture').addEventListener('click',()=>{
@@ -236,14 +294,26 @@ $('save').addEventListener('click',()=>{
 
 const H=['id','name','category','captured_lat','captured_lng','accuracy_m','readings','correct_pin','note','captured_at','google_lat','google_lng','stadia_lat','stadia_lng'];
 const csv=()=>[H.join(',')].concat(caps.map(c=>[c.id,c.name,c.cat,c.lat.toFixed(7),c.lng.toFixed(7),Math.round(c.acc),c.readings,c.correct,c.note,c.time,c.google_lat,c.google_lng,c.stadia_lat,c.stadia_lng].map(csvCell).join(','))).join('\n');
-const fname=()=>'auggie-pins-'+new Date().toLocaleDateString('en-CA')+'.csv';
+// The opened list, same name and rows, with each place's latest capture written into its row.
+const ADD=['captured_lat','captured_lng','accuracy_m','readings','correct_pin','note','captured_at'];
+function listCSV(){
+  const hdr=src.header.filter(x=>!ADD.includes(x)),keep=hdr.map(x=>src.header.indexOf(x)),old=ADD.map(x=>src.header.indexOf(x)),idI=src.header.indexOf('id');
+  const out=[hdr.concat(ADD).join(',')],ids=new Set();
+  for(const r of src.rows){const id=r[idI];ids.add(id);if(isDel(id))continue;const c=capOf(id);
+    const add=c?[c.lat.toFixed(7),c.lng.toFixed(7),Math.round(c.acc),c.readings,c.correct,c.note,c.time]:old.map(i=>i<0?'':r[i]??'');
+    out.push(keep.map(i=>r[i]??'').concat(add).map(csvCell).join(','))}
+  for(const c of caps)if(!ids.has(c.id)&&!isDel(c.id)&&c===capOf(c.id)){const v={id:c.id,name:c.name,category:c.cat};
+    out.push(hdr.map(x=>v[x]??'').concat([c.lat.toFixed(7),c.lng.toFixed(7),Math.round(c.acc),c.readings,c.correct,c.note,c.time]).map(csvCell).join(','))}
+  return out.join('\n')}
+const fname=()=>src?.name||'auggie-pins-'+new Date().toLocaleDateString('en-CA')+'.csv';
+const exportCSV=()=>src?listCSV():csv();
 $('share').addEventListener('click',async()=>{
-  if(!caps.length){toast('Nothing saved yet');return}
-  const file=new File([csv()],fname(),{type:'text/csv'});
+  if(!caps.length&&!src){toast('Nothing saved yet');return}
+  const file=new File(['\uFEFF'+exportCSV()],fname(),{type:'text/csv'});
   try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Auggie pins'});return}}catch(e){if(e.name=='AbortError')return}
   const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=fname();a.click();
 });
-$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(csv());toast('Copied')}catch(e){toast('Copy failed')}});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(exportCSV());toast('Copied')}catch(e){toast('Copy failed')}});
 $('clear').addEventListener('click',()=>{if($('clear').dataset.arm){caps=[];store(K.caps,caps);render();toast('Cleared');delete $('clear').dataset.arm;$('clear').textContent='Clear all captures'}else{$('clear').dataset.arm=1;$('clear').textContent='Tap again to clear '+caps.length+' captures'}});
 
 function show(v){for(const n of['Places','Place','Saved','Setup'])$('v'+n).classList.toggle('hide',n!=v);
