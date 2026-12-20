@@ -40,8 +40,14 @@ input,select,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;pad
 .toast.show{opacity:1}
 .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .2s}
 label{display:block;font-size:14px;color:var(--dim);margin:8px 0 4px}
+#map{height:min(55vh,360px);border-radius:14px;margin-top:10px;border:1px solid var(--line);background:#14120f}
+.btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;text-align:center}
+.btn.hide{display:none}
+.leaflet-container{font:inherit}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 </head>
 <body>
 <header>
@@ -69,6 +75,12 @@ label{display:block;font-size:14px;color:var(--dim);margin:8px 0 4px}
       <div class="big" id="pName" style="font-size:22px"></div>
       <div class="muted" id="pMeta"></div>
     </div>
+    <div id="map"></div>
+    <div class="row" style="margin-top:8px">
+      <button id="centerMe">Center on me</button>
+      <a class="btn" id="gLink" target="_blank" rel="noopener">Google's pin in Google Maps</a>
+    </div>
+    <div class="muted" id="mapNote" style="margin-top:6px">Blue dot: you, with your GPS accuracy ring. Gold: Stadia's pin. Green: your capture.</div>
     <div class="card">
       <div class="muted">Your position now</div>
       <div class="big" id="pLive">—</div>
@@ -170,8 +182,28 @@ function open(p){cur=p;draft=null;choice='';$('note').value='';$('result').style
   $('pName').textContent=p.name;$('pMeta').textContent=[p.cat,p.addr].filter(Boolean).join(' · ');
   if(p.isNew){$('pName').contentEditable=true;$('pName').focus()}else $('pName').contentEditable=false;
   const c=capOf(p.id);if(c)$('capMsg').textContent='Already captured '+new Date(c.time).toLocaleDateString()+'. Capturing again adds a new reading.';else $('capMsg').textContent='Stand at the front door and hold still. Capturing averages about 10 seconds of readings.';
-  document.querySelectorAll('.choice button').forEach(b=>b.classList.remove('on'));show('Place');live();scrollTo(0,0)}
-function live(){if(!cur)return;
+  document.querySelectorAll('.choice button').forEach(b=>b.classList.remove('on'));
+  const gl=$('gLink');if(p.g[0]!=null){gl.href='https://www.google.com/maps/search/?api=1&query='+p.g[0]+','+p.g[1];gl.classList.remove('hide')}else gl.classList.add('hide');
+  show('Place');ensureMap();if(map){map.invalidateSize();fitted=false}live();scrollTo(0,0)}
+
+let map=null,grp=null,fitted=false,tileErr=0;
+const DEF=[29.8947,-81.3145];
+function ensureMap(){if(map||!window.L)return;
+  map=L.map('map',{zoomControl:true}).setView(DEF,15);
+  L.tileLayer('https://tiles.stadiamaps.com/tiles/alidade_smooth_dark/{z}/{x}/{y}{r}.png',{maxZoom:20,attribution:'&copy; <a href="https://stadiamaps.com/">Stadia Maps</a> &copy; <a href="https://openmaptiles.org/">OpenMapTiles</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'})
+   .on('tileerror',()=>{if(++tileErr==3)$('mapNote').textContent='Map tiles are not loading. In the Stadia dashboard, add patconti.github.io as an allowed domain.'}).addTo(map);
+  grp=L.layerGroup().addTo(map);
+  map.on('dragstart zoomstart',e=>{if(e.originalEvent||e.type=='dragstart')fitted=true});
+}
+function drawMap(){if(!map||!cur)return;grp.clearLayers();const pts=[];
+  const dot=(ll,fill,tip,r=9)=>{L.circleMarker(ll,{radius:r,color:'#1c1915',weight:2,fillColor:fill,fillOpacity:1}).bindTooltip(tip).addTo(grp);pts.push(ll)};
+  if(cur.s[0]!=null)dot(cur.s,'#d4a84b','Stadia pin');
+  const c=draft||capOf(cur.id);if(c)dot([c.lat,c.lng],'#6fbf73',draft?'This capture':'Your earlier capture');
+  if(me){L.circle([me.lat,me.lng],{radius:me.acc,color:'#4ea1ff',weight:1,fillColor:'#4ea1ff',fillOpacity:.15,interactive:false}).addTo(grp);dot([me.lat,me.lng],'#4ea1ff','You',8)}
+  if(!fitted&&pts.length){fitted=true;if(pts.length>1)map.fitBounds(pts,{padding:[40,40],maxZoom:19});else map.setView(pts[0],18)}
+}
+$('centerMe').addEventListener('click',()=>{if(me&&map){map.setView([me.lat,me.lng],Math.max(map.getZoom(),18));fitted=true}else toast('No location yet')});
+function live(){if(!cur)return;drawMap();
   $('pLive').textContent=me?me.lat.toFixed(6)+', '+me.lng.toFixed(6):'—';$('pAcc').textContent=me?'± '+Math.round(me.acc)+' m':'';
   const r=[['Google pin',cur.g],['Stadia pin',cur.s]].filter(x=>x[1][0]!=null);
   $('pCmp').innerHTML=r.length?r.map(([l,pt])=>`<span class="muted">${l}</span><span>${me?fmt(dist(me.lat,me.lng,pt[0],pt[1]))+' from you':pt[0].toFixed(5)+', '+pt[1].toFixed(5)}</span>`).join('')+(r.length==2?`<span class="muted">Apart</span><span>${fmt(dist(cur.g[0],cur.g[1],cur.s[0],cur.s[1]))}</span>`:''):''}
