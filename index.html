@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Auggie Pins">
+<meta name="theme-color" content="#1c1915">
+<title>Auggie Pins</title>
+<style>
+:root{--bg:#1c1915;--card:#26221d;--line:#3a342c;--ink:#f3ede3;--dim:#b3a998;--gold:#d4a84b;--ok:#6fbf73;--warn:#e0a03a;--bad:#e06a5a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+body{padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 14px}
+h1{margin:0;font-size:20px;color:var(--gold)}
+.gps{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-top:6px;font-variant-numeric:tabular-nums}
+.gps b{font-size:18px}.acc{font-size:14px;color:var(--dim)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--bad);display:inline-block}
+.dot.ok{background:var(--ok)}.dot.mid{background:var(--warn)}
+main{padding:12px 14px 120px;max-width:720px;margin:0 auto}
+.tabs{display:flex;gap:8px;margin:10px 0 0}
+.tabs button{flex:1}
+button,.btn{font:inherit;font-size:16px;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.on{border-color:var(--gold);color:var(--gold)}
+button.main{background:var(--gold);color:#1c1915;border-color:var(--gold);font-weight:700}
+button:disabled{opacity:.45}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+input,select,textarea{font:inherit;font-size:16px;width:100%;min-height:44px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:#14120f;color:var(--ink)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
+.place{display:flex;justify-content:space-between;gap:10px;align-items:center;width:100%;text-align:left}
+.place small,.muted{color:var(--dim);font-size:14px}
+.done{color:var(--ok);font-size:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1 1 140px}
+.big{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.choice{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.cmp{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-variant-numeric:tabular-nums}
+.hide{display:none}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--gold);color:#1c1915;padding:10px 16px;border-radius:10px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.show{opacity:1}
+.bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:8px}.bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .2s}
+label{display:block;font-size:14px;color:var(--dim);margin:8px 0 4px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Auggie Pins</h1>
+  <div class="gps"><span class="dot" id="dot"></span><b id="pos">Waiting for location…</b><span class="acc" id="acc"></span></div>
+  <div class="tabs">
+    <button id="tPlaces" class="on">Places</button>
+    <button id="tSaved">Saved (<span id="nSaved">0</span>)</button>
+    <button id="tSetup">Setup</button>
+  </div>
+</header>
+<main>
+  <section id="vPlaces">
+    <input id="q" type="search" placeholder="Search places" autocomplete="off">
+    <div class="row" style="margin-top:8px">
+      <select id="sort"><option value="near">Nearest first</option><option value="name">A to Z</option><option value="todo">Not captured first</option></select>
+      <button id="addNew">New place</button>
+    </div>
+    <div id="list"></div>
+  </section>
+
+  <section id="vPlace" class="hide">
+    <button id="back">Back</button>
+    <div class="card">
+      <div class="big" id="pName" style="font-size:22px"></div>
+      <div class="muted" id="pMeta"></div>
+    </div>
+    <div class="card">
+      <div class="muted">Your position now</div>
+      <div class="big" id="pLive">—</div>
+      <div class="muted" id="pAcc"></div>
+      <div class="cmp" id="pCmp" style="margin-top:8px"></div>
+    </div>
+    <button class="main" id="capture" style="width:100%">Capture this spot</button>
+    <div class="bar"><i id="prog"></i></div>
+    <div class="muted" id="capMsg" style="margin-top:6px">Stand at the front door and hold still. Capturing averages about 10 seconds of readings.</div>
+    <div class="card" id="result" style="display:none">
+      <div class="muted">Captured</div>
+      <div class="big" id="rPos"></div>
+      <div class="muted" id="rAcc"></div>
+      <label>Which pin was right?</label>
+      <div class="choice">
+        <button data-c="Google">Google</button><button data-c="Stadia">Stadia</button><button data-c="Neither">Neither</button>
+      </div>
+      <label for="note">Note</label>
+      <textarea id="note" rows="2" placeholder="Entrance on the side street, moved, closed…"></textarea>
+      <button class="main" id="save" style="width:100%;margin-top:10px">Save</button>
+    </div>
+  </section>
+
+  <section id="vSaved" class="hide">
+    <div class="row">
+      <button class="main" id="share">Share CSV</button>
+      <button id="copy">Copy CSV</button>
+    </div>
+    <p class="muted">Share sends the file to Mail, Messages, Files or OneDrive. Captures stay on this phone until you clear them.</p>
+    <div id="savedList"></div>
+  </section>
+
+  <section id="vSetup" class="hide">
+    <div class="card">
+      <b>Load the places to check</b>
+      <p class="muted">Pick the CSV that Claude made. Columns: id, name, category, address, google_lat, google_lng, stadia_lat, stadia_lng.</p>
+      <input type="file" id="file" accept=".csv,text/csv">
+      <p class="muted" id="loaded"></p>
+    </div>
+    <div class="card">
+      <b>Clear saved captures</b>
+      <p class="muted">Share your CSV first. This can't be undone.</p>
+      <button id="clear">Clear all captures</button>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+{
+const $=i=>document.getElementById(i);
+const K={places:'ap_places',caps:'ap_caps'};
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){toast('Could not save on this phone')}};
+let places=load(K.places,[]),caps=load(K.caps,[]),me=null,cur=null,draft=null,choice='';
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const num=v=>{const n=parseFloat(v);return Number.isFinite(n)?n:null};
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),1800)}
+function dist(a,b,c,d){const r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 12742000*Math.asin(Math.sqrt(x))}
+const fmt=m=>m==null?'—':m<1000?Math.round(m)+' m':(m/1000).toFixed(1)+' km';
+
+function parseCSV(t){const rows=[];let r=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];if(q){if(c=='"'){if(t[i+1]=='"'){f+='"';i++}else q=false}else f+=c}else if(c=='"')q=true;else if(c==','){r.push(f);f=''}else if(c=='\n'||c=='\r'){if(c=='\r'&&t[i+1]=='\n')i++;r.push(f);rows.push(r);r=[];f=''}else f+=c}if(f||r.length){r.push(f);rows.push(r)}return rows.filter(x=>x.some(v=>v.trim()))}
+const csvCell=v=>{v=String(v??'');return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+
+$('file').addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f)return;
+  const rows=parseCSV((await f.text()).replace(/^\uFEFF/,''));const h=rows.shift().map(x=>x.trim().toLowerCase());
+  const g=(r,k)=>r[h.indexOf(k)]??'';
+  if(h.indexOf('name')<0){toast('No "name" column found');return}
+  places=rows.map((r,i)=>({id:g(r,'id')||'row'+i,name:g(r,'name'),cat:g(r,'category'),addr:g(r,'address'),g:[num(g(r,'google_lat')),num(g(r,'google_lng'))],s:[num(g(r,'stadia_lat')),num(g(r,'stadia_lng'))]})).filter(p=>p.name);
+  store(K.places,places);$('loaded').textContent=places.length+' places loaded.';toast(places.length+' places loaded');show('Places');render();
+});
+
+function onPos(p){me={lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy,t:Date.now()};
+  $('pos').textContent=me.lat.toFixed(6)+', '+me.lng.toFixed(6);$('acc').textContent='± '+Math.round(me.acc)+' m';
+  $('dot').className='dot '+(me.acc<=10?'ok':me.acc<=30?'mid':'');
+  if(sampling)sampling.push(me);
+  if(!$('vPlace').classList.contains('hide'))live();
+  if($('sort').value=='near'&&!$('vPlaces').classList.contains('hide'))throttleRender();
+}
+function onErr(e){$('pos').textContent=e.code==1?'Location is off for this page':'No GPS signal yet';$('acc').textContent=e.code==1?'Settings › Privacy › Location Services › Safari: While Using, Precise on':'';$('dot').className='dot'}
+if('geolocation' in navigator)navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:0,timeout:20000});else onErr({code:2});
+let rt=0;function throttleRender(){if(Date.now()-rt>4000){rt=Date.now();render()}}
+
+const capOf=id=>caps.filter(c=>c.id==id).at(-1);
+function render(){
+  $('nSaved').textContent=caps.length;
+  const q=$('q').value.trim().toLowerCase(),s=$('sort').value;
+  let L=places.filter(p=>!q||(p.name+' '+p.cat+' '+p.addr).toLowerCase().includes(q));
+  const d=p=>{const pt=p.s[0]!=null?p.s:p.g;return me&&pt[0]!=null?dist(me.lat,me.lng,pt[0],pt[1]):Infinity};
+  if(s=='near')L.sort((a,b)=>d(a)-d(b));else if(s=='name')L.sort((a,b)=>a.name.localeCompare(b.name));else L.sort((a,b)=>!!capOf(a.id)-!!capOf(b.id)||a.name.localeCompare(b.name));
+  $('list').innerHTML=places.length?L.slice(0,300).map(p=>`<button class="card place" data-id="${esc(p.id)}"><span><b>${esc(p.name)}</b><br><small>${esc(p.cat)}${p.addr?' · '+esc(p.addr):''}</small>${capOf(p.id)?'<br><span class="done">Captured</span>':''}</span><small>${d(p)<Infinity?fmt(d(p)):''}</small></button>`).join(''):'<p class="muted">No places loaded yet. Open Setup and pick the CSV, or tap New place.</p>';
+  $('savedList').innerHTML=caps.slice().reverse().map(c=>`<div class="card"><b>${esc(c.name)}</b><div class="muted">${c.lat.toFixed(6)}, ${c.lng.toFixed(6)} · ± ${Math.round(c.acc)} m · ${esc(c.correct||'no choice')}</div>${c.note?`<div class="muted">${esc(c.note)}</div>`:''}<div class="muted">${new Date(c.time).toLocaleString()}</div></div>`).join('')||'<p class="muted">Nothing saved yet.</p>';
+}
+$('list').addEventListener('click',e=>{const b=e.target.closest('[data-id]');if(b)open(places.find(p=>p.id==b.dataset.id))});
+$('q').addEventListener('input',render);$('sort').addEventListener('change',render);
+$('addNew').addEventListener('click',()=>{const n=($('q').value||'').trim();open({id:'new-'+Date.now(),name:n||'New place',cat:'Added in the field',addr:'',g:[null,null],s:[null,null],isNew:true})});
+
+function open(p){cur=p;draft=null;choice='';$('note').value='';$('result').style.display='none';$('prog').style.width='0';
+  $('pName').textContent=p.name;$('pMeta').textContent=[p.cat,p.addr].filter(Boolean).join(' · ');
+  if(p.isNew){$('pName').contentEditable=true;$('pName').focus()}else $('pName').contentEditable=false;
+  const c=capOf(p.id);if(c)$('capMsg').textContent='Already captured '+new Date(c.time).toLocaleDateString()+'. Capturing again adds a new reading.';else $('capMsg').textContent='Stand at the front door and hold still. Capturing averages about 10 seconds of readings.';
+  document.querySelectorAll('.choice button').forEach(b=>b.classList.remove('on'));show('Place');live();scrollTo(0,0)}
+function live(){if(!cur)return;
+  $('pLive').textContent=me?me.lat.toFixed(6)+', '+me.lng.toFixed(6):'—';$('pAcc').textContent=me?'± '+Math.round(me.acc)+' m':'';
+  const r=[['Google pin',cur.g],['Stadia pin',cur.s]].filter(x=>x[1][0]!=null);
+  $('pCmp').innerHTML=r.length?r.map(([l,pt])=>`<span class="muted">${l}</span><span>${me?fmt(dist(me.lat,me.lng,pt[0],pt[1]))+' from you':pt[0].toFixed(5)+', '+pt[1].toFixed(5)}</span>`).join('')+(r.length==2?`<span class="muted">Apart</span><span>${fmt(dist(cur.g[0],cur.g[1],cur.s[0],cur.s[1]))}</span>`:''):''}
+$('back').addEventListener('click',()=>{cur=null;show('Places');render()});
+
+let sampling=null;
+$('capture').addEventListener('click',()=>{
+  if(!me){toast('No location yet');return}
+  sampling=[];$('capture').disabled=true;$('capMsg').textContent='Hold still…';const t0=Date.now();
+  const tick=setInterval(()=>{const p=Math.min(1,(Date.now()-t0)/10000);$('prog').style.width=(p*100)+'%';if(p>=1){clearInterval(tick);finish()}},200);
+});
+function finish(){
+  let S=sampling||[];sampling=null;$('capture').disabled=false;
+  if(!S.length&&me)S=[me];
+  const best=Math.min(...S.map(s=>s.acc));const use=S.filter(s=>s.acc<=Math.max(15,best*1.5));
+  let w=0,la=0,ln=0;for(const s of use){const k=1/Math.max(1,s.acc)**2;w+=k;la+=s.lat*k;ln+=s.lng*k}
+  draft={lat:la/w,lng:ln/w,acc:best,n:use.length};
+  $('rPos').textContent=draft.lat.toFixed(6)+', '+draft.lng.toFixed(6);
+  $('rAcc').textContent='± '+Math.round(draft.acc)+' m from '+draft.n+' reading'+(draft.n==1?'':'s')+(draft.acc>20?'. That is weak: step away from tall walls and try again.':'.');
+  if(cur.g[0]!=null||cur.s[0]!=null){const dg=cur.g[0]!=null?dist(draft.lat,draft.lng,cur.g[0],cur.g[1]):Infinity,ds=cur.s[0]!=null?dist(draft.lat,draft.lng,cur.s[0],cur.s[1]):Infinity;
+    $('rAcc').textContent+=` Google ${fmt(dg<Infinity?dg:null)} away, Stadia ${fmt(ds<Infinity?ds:null)} away.`}
+  $('result').style.display='block';$('capMsg').textContent='Pick which pin was right, add a note, then Save.';
+}
+document.querySelector('.choice').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;choice=b.dataset.c;document.querySelectorAll('.choice button').forEach(x=>x.classList.toggle('on',x==b))});
+$('save').addEventListener('click',()=>{
+  if(!draft)return;const name=($('pName').textContent||'').trim()||cur.name;
+  caps.push({id:cur.id,name,cat:cur.cat,lat:draft.lat,lng:draft.lng,acc:draft.acc,readings:draft.n,correct:choice,note:$('note').value.trim(),time:new Date().toISOString(),google_lat:cur.g[0],google_lng:cur.g[1],stadia_lat:cur.s[0],stadia_lng:cur.s[1]});
+  store(K.caps,caps);toast('Saved');cur=null;show('Places');render();
+});
+
+const H=['id','name','category','captured_lat','captured_lng','accuracy_m','readings','correct_pin','note','captured_at','google_lat','google_lng','stadia_lat','stadia_lng'];
+const csv=()=>[H.join(',')].concat(caps.map(c=>[c.id,c.name,c.cat,c.lat.toFixed(7),c.lng.toFixed(7),Math.round(c.acc),c.readings,c.correct,c.note,c.time,c.google_lat,c.google_lng,c.stadia_lat,c.stadia_lng].map(csvCell).join(','))).join('\n');
+const fname=()=>'auggie-pins-'+new Date().toLocaleDateString('en-CA')+'.csv';
+$('share').addEventListener('click',async()=>{
+  if(!caps.length){toast('Nothing saved yet');return}
+  const file=new File([csv()],fname(),{type:'text/csv'});
+  try{if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Auggie pins'});return}}catch(e){if(e.name=='AbortError')return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=fname();a.click();
+});
+$('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(csv());toast('Copied')}catch(e){toast('Copy failed')}});
+$('clear').addEventListener('click',()=>{if($('clear').dataset.arm){caps=[];store(K.caps,caps);render();toast('Cleared');delete $('clear').dataset.arm;$('clear').textContent='Clear all captures'}else{$('clear').dataset.arm=1;$('clear').textContent='Tap again to clear '+caps.length+' captures'}});
+
+function show(v){for(const n of['Places','Place','Saved','Setup'])$('v'+n).classList.toggle('hide',n!=v);
+  $('tPlaces').classList.toggle('on',v=='Places'||v=='Place');$('tSaved').classList.toggle('on',v=='Saved');$('tSetup').classList.toggle('on',v=='Setup')}
+$('tPlaces').addEventListener('click',()=>{show('Places');render()});$('tSaved').addEventListener('click',()=>{show('Saved');render()});$('tSetup').addEventListener('click',()=>show('Setup'));
+if(places.length)$('loaded').textContent=places.length+' places loaded.';
+render();
+}
+</script>
+</body>
+</html>
